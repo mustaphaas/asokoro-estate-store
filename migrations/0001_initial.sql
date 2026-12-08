@@ -1,0 +1,16 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL UNIQUE COLLATE NOCASE,role TEXT NOT NULL CHECK(role IN ('admin','manager','storekeeper','viewer')),password_hash TEXT NOT NULL,salt TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE buildings(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,location TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE suppliers(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,contact TEXT,phone TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE materials(id TEXT PRIMARY KEY,sku TEXT NOT NULL UNIQUE,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'General',unit TEXT NOT NULL,unit_cost REAL NOT NULL DEFAULT 0 CHECK(unit_cost>=0),min_stock REAL NOT NULL DEFAULT 0 CHECK(min_stock>=0),stock REAL NOT NULL DEFAULT 0 CHECK(stock>=0),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE receipts(id TEXT PRIMARY KEY,material_id TEXT NOT NULL REFERENCES materials(id),supplier_id TEXT REFERENCES suppliers(id),building_id TEXT REFERENCES buildings(id),quantity REAL NOT NULL CHECK(quantity>0),unit_cost REAL NOT NULL CHECK(unit_cost>=0),reference TEXT NOT NULL UNIQUE,notes TEXT,created_by TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE requisitions(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,building_id TEXT NOT NULL REFERENCES buildings(id),requested_by TEXT NOT NULL REFERENCES users(id),purpose TEXT,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','issued')),reviewed_by TEXT REFERENCES users(id),reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE requisition_lines(id TEXT PRIMARY KEY,requisition_id TEXT NOT NULL REFERENCES requisitions(id),material_id TEXT NOT NULL REFERENCES materials(id),quantity REAL NOT NULL CHECK(quantity>0),UNIQUE(requisition_id,material_id));
+CREATE TABLE issues(id TEXT PRIMARY KEY,requisition_id TEXT NOT NULL UNIQUE REFERENCES requisitions(id),issued_by TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE stock_movements(id TEXT PRIMARY KEY,material_id TEXT NOT NULL REFERENCES materials(id),quantity REAL NOT NULL CHECK(quantity!=0),movement_type TEXT NOT NULL CHECK(movement_type IN ('received','issued')),document_id TEXT NOT NULL,building_id TEXT REFERENCES buildings(id),performed_by TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(movement_type,document_id,material_id));
+CREATE TRIGGER reject_negative_stock BEFORE INSERT ON stock_movements WHEN NEW.quantity<0 AND (SELECT stock FROM materials WHERE id=NEW.material_id)+NEW.quantity < -0.000001 BEGIN SELECT RAISE(ABORT,'Insufficient stock'); END;
+CREATE TRIGGER apply_stock_movement AFTER INSERT ON stock_movements BEGIN UPDATE materials SET stock=stock+NEW.quantity WHERE id=NEW.material_id; END;
+CREATE INDEX idx_requisition_status ON requisitions(status);
+CREATE INDEX idx_session_user ON sessions(user_id);
+CREATE INDEX idx_movements_date ON stock_movements(created_at);
